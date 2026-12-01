@@ -99,6 +99,10 @@ class PiAdapter(BaseAgentAdapter):
             proc = await asyncio.create_subprocess_exec(
                 *cmd,
                 cwd=self.workspace_dir,
+                # supervisor-style daemons hand the gateway a pipe-backed stdin whose
+                # write end never closes; pi -p waits for stdin EOF before starting,
+                # so it hangs forever unless we give it a closed/devnull stdin.
+                stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 start_new_session=True
