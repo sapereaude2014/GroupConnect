@@ -18,7 +18,7 @@ bots:
     token: "${CODER_BOT_TOKEN}"          # Platform bot token (referenced from .env)
     role: "Code authoring, debugging, automated testing, and server maintenance."  # Injected into Zero-@ routing prompts
     agent:
-      engine: codex                     # Local CLI harness: codex | claude | antigravity | opencode | teleagent
+      engine: codex                     # Local CLI harness: codex | claude | antigravity | opencode | pi | teleagent
       # bin: /usr/local/bin/codex       # Optional: explicit binary path (defaults to PATH lookup)
       # model: gpt-5                    # Optional: model identifier (defaults to the CLI's own default)
       # timeout_secs: 1800              # Optional: max execution time per agent turn, in seconds
@@ -61,6 +61,17 @@ bots:
   #     engine: antigravity
   #     bin: ~/.local/bin/agy
   #     model: gemini-3.8-flash-high
+
+  # - name: "Pi Assistant"
+  #   username: "pi_bot"
+  #   platform: telegram
+  #   token: "${PI_BOT_TOKEN}"
+  #   role: "Web research, document drafting, and schedule planning."
+  #   aliases: ["pipi"]
+  #   agent:
+  #     engine: pi                        # pi coding agent (badlogic) via headless --print mode
+  #     bin: ~/.local/bin/pi              # Optional; defaults to PATH lookup
+  #     # model: google-vertex/gemini-4-hydrogen:high   # Optional "provider/id[:thinking]" (defaults to pi's own defaultModel)
 
 # ------------------------------------------------------------------------------
 # 2. Zero-@ Autonomous Routing (Uses Jev classifier & JEV_API_KEY by default)

@@ -190,6 +190,7 @@ class GatewayConfig:
         self.agy_bin: str = agent.get("agy_bin", agent.get("bin", data.get("agy_bin", "agy")))
         self.claude_bin: str = agent.get("claude_bin", agent.get("bin", data.get("claude_bin", "claude")))
         self.codex_bin: str = agent.get("codex_bin", agent.get("bin", data.get("codex_bin", "codex")))
+        self.pi_bin: str = agent.get("pi_bin", agent.get("bin", data.get("pi_bin", "pi")))
         self.opencode_bin: str = agent.get("opencode_bin", agent.get("bin", data.get("opencode_bin", "opencode")))
         self.teleworker_bin: str = agent.get(
             "teleworker_bin", agent.get("bin", data.get("teleworker_bin", "tele-worker"))

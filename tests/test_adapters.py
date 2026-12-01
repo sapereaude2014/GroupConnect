@@ -8,6 +8,7 @@ from groupconnect.adapters.antigravity import AntigravityAdapter
 from groupconnect.adapters.claude_code import ClaudeCodeAdapter
 from groupconnect.adapters.codex import CodexAdapter
 from groupconnect.adapters.opencode import OpenCodeAdapter
+from groupconnect.adapters.pi import PiAdapter
 from groupconnect.adapters.teleagent import TeleAgentAdapter
 from groupconnect.core.config import GatewayConfig
 from groupconnect.engine import GroupConnectEngine
@@ -26,6 +27,29 @@ class TestAdapters(unittest.TestCase):
 
         opencode = OpenCodeAdapter(opencode_bin="opencode", workspace_dir=".", model="deepseek-coder")
         self.assertEqual(opencode.model, "deepseek-coder")
+
+        pi = PiAdapter(pi_bin="pi", workspace_dir=".", model="google-vertex/gemini-4-hydrogen")
+        self.assertEqual(pi.model, "google-vertex/gemini-4-hydrogen")
+
+        # Pi JSONL event-stream parser
+        stream = (
+            '{"type":"session","version":3,"id":"01a23239-dacf-7503-b078-b2ec471e25d0","cwd":"/ws"}\n'
+            '{"type":"agent_start"}\n'
+            '{"type":"turn_start"}\n'
+            'npm notice noise line\n'
+            '{"type":"message_end","message":{"role":"user","content":[{"type":"text","text":"hi"}]}}\n'
+            '{"type":"message_end","message":{"role":"assistant","content":['
+            '{"type":"thinking","thinking":"reasoning..."},'
+            '{"type":"text","text":"FIRST ROUND"}]}}\n'
+            '{"type":"message_end","message":{"role":"assistant","content":['
+            '{"type":"text","text":"FINAL REPLY"}]}}\n'
+            '{"type":"turn_end","message":{"role":"assistant","content":['
+            '{"type":"text","text":"FINAL REPLY"}]}}\n'
+            '{"type":"agent_end","messages":[]}\n'
+        )
+        sid, text = PiAdapter._parse_stream(stream)
+        self.assertEqual(sid, "01a23239-dacf-7503-b078-b2ec471e25d0")
+        self.assertEqual(text, "FINAL REPLY")
 
     def test_engine_factory(self):
         # 1. Antigravity
@@ -47,6 +71,15 @@ class TestAdapters(unittest.TestCase):
         cfg_opencode = GatewayConfig({"platform": "telegram", "engine_type": "opencode"})
         engine_opencode = GroupConnectEngine(cfg_opencode)
         self.assertIsInstance(engine_opencode.adapter, OpenCodeAdapter)
+
+        # 5. Pi
+        cfg_pi = GatewayConfig({"platform": "telegram", "engine_type": "pi"})
+        engine_pi = GroupConnectEngine(cfg_pi)
+        self.assertIsInstance(engine_pi.adapter, PiAdapter)
+
+        cfg_pi_bin = GatewayConfig({"platform": "telegram", "engine_type": "pi", "agent": {"bin": "/home/server/.local/bin/pi"}})
+        self.assertEqual(cfg_pi_bin.pi_bin, "/home/server/.local/bin/pi")
+        self.assertEqual(engine_pi.adapter.workspace_dir, cfg_pi.workspace_dir)
 
 
 # Fake tele-worker scripts. The "hang" variant writes the complete final JSON

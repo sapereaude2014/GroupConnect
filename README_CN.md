@@ -2,7 +2,7 @@
 
 <p align="center">
   <b>把群聊连接到本地 CLI Agent 及其工作区。</b><br>
-  连接 Telegram、Discord、Slack、飞书、企业微信；适配 Claude Code、Antigravity、Codex、OpenCode、TeleAgent。
+  连接 Telegram、Discord、Slack、飞书、企业微信；适配 Claude Code、Antigravity、Codex、OpenCode、Pi、TeleAgent。
 </p>
 
 <p align="center">
@@ -15,7 +15,7 @@
   <img src="https://img.shields.io/badge/dependency-httpx_only-brightgreen.svg" alt="Zero Bloat" />
   <img src="https://img.shields.io/badge/security-默认安全锁定-brightgreen.svg" alt="Security" />
   <img src="https://img.shields.io/badge/channels-Telegram_|_Discord_|_Slack_|_Feishu_|_WeCom-blue.svg" alt="Supported Channels" />
-  <img src="https://img.shields.io/badge/harness-Claude_|_Antigravity_|_Codex_|_OpenCode_|_TeleAgent-orange.svg" alt="Supported Harnesses" />
+  <img src="https://img.shields.io/badge/harness-Claude_|_Antigravity_|_Codex_|_OpenCode_|_Pi_|_TeleAgent-orange.svg" alt="Supported Harnesses" />
 </p>
 
 ---
@@ -43,7 +43,7 @@ Alice:  "谁来把行程记到日程里"
 ## ✨ 核心特性
 
 - **免 @ 多级感知分流**：群聊中无需 `@`——喊昵称或固定短语直接响应，普通发言再由轻量小模型结合上下文判断：闲聊保持安静、专职问题精准派给对应 Bot（"A 让 B 去查" → 只叫 A）、复杂问题多 Bot 一起回（"你俩都看看"）。
-- **多 Agent 混编与独立人设**：同一个群里可以同时接入 Claude Code、Antigravity、Codex、TeleAgent 等不同本地助手，各自拥有独立性格与专长，协同读写同一个工作区。
+- **多 Agent 混编与独立人设**：同一个群里可以同时接入 Claude Code、Antigravity、Codex、Pi、TeleAgent 等不同本地助手，各自拥有独立性格与专长，协同读写同一个工作区。
 - **日常口令与定时任务直连**：像“开卧室灯”这样的固定口令或 `/backup` 菜单命令，可直接触发本地脚本并支持定时自动向群里汇报，毫秒级响应，不消耗大模型算力。
 - **双向文件流转与断线补发**：群里的图片、语音、文档自动存进工作区供助手读取，助手生成的文件和长文报告也能直接发回群里；就算中途重启，断线期间漏接的消息也会自动补回。
 - **默认白名单与随时打断**：默认只对白名单内的群组和成员响应，陌生人无法触发；任务跑偏时群里发一句 `/stop` 即可立刻中止。

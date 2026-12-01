@@ -34,6 +34,7 @@ def detect_installed_agents() -> List[dict]:
         {"engine": "codex", "name": "Codex", "bins": ["codex"]},
         {"engine": "claude", "name": "Claude Code", "bins": ["claude"]},
         {"engine": "antigravity", "name": "Antigravity", "bins": ["agy", "antigravity"]},
+        {"engine": "pi", "name": "Pi Coding Agent", "bins": ["pi"]},
         {"engine": "opencode", "name": "OpenCode", "bins": ["opencode"]},
         {"engine": "teleagent", "name": "TeleAgent", "bins": ["tele-worker", "teleagent"]},
     ]

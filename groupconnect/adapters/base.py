@@ -1,6 +1,6 @@
 """
 Base Abstract Adapter and Dynamic Adapter Registry for Local CLI Agent Harnesses.
-Supports: Google Antigravity, Anthropic Claude Code, OpenAI Codex, OpenCode.
+Supports: Google Antigravity, Anthropic Claude Code, OpenAI Codex, OpenCode, Pi.
 """
 
 from abc import ABC, abstractmethod

@@ -252,6 +252,7 @@ class Doctor:
             "claude_code": self.config.claude_bin,
             "antigravity": self.config.agy_bin,
             "opencode": self.config.opencode_bin,
+            "pi": self.config.pi_bin,
             "teleagent": self.config.teleworker_bin,
         }
         target_bin = bin_mapping.get(engine, engine)
@@ -293,6 +294,12 @@ class Doctor:
                 self.print_item("warn", "Antigravity 凭据未检测到 (~/.gemini)", "agy auth")
             else:
                 self.print_item("pass", "Antigravity 本地认证已就绪")
+        elif engine in ("pi", "pi-agent", "pica"):
+            auth_file = os.path.expanduser("~/.pi/agent/auth.json")
+            if os.path.exists(auth_file):
+                self.print_item("pass", "Pi 本地认证已就绪 (~/.pi/agent/auth.json)")
+            else:
+                self.print_item("warn", "Pi 凭据未检测到 (~/.pi/agent/auth.json)", "pi auth login <provider>")
 
     def _check_workspace(self) -> None:
         print(f"\n[{Colors.BOLD}4. 工作空间与存储{Colors.RESET}]")

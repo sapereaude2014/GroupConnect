@@ -18,6 +18,7 @@ import groupconnect.adapters.antigravity
 import groupconnect.adapters.claude_code
 import groupconnect.adapters.codex
 import groupconnect.adapters.opencode
+import groupconnect.adapters.pi
 
 try:
     import groupconnect.adapters.teleagent
@@ -213,6 +214,13 @@ class GroupConnectEngine:
         elif self.config.engine_type in ("opencode", "open-code"):
             return adapter_cls(
                 opencode_bin=self.config.opencode_bin,
+                workspace_dir=self.config.workspace_dir,
+                model=self.config.model,
+                timeout_secs=self.config.timeout_secs
+            )
+        elif self.config.engine_type in ("pi", "pi-agent", "pica"):
+            return adapter_cls(
+                pi_bin=self.config.pi_bin,
                 workspace_dir=self.config.workspace_dir,
                 model=self.config.model,
                 timeout_secs=self.config.timeout_secs
