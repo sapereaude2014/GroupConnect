@@ -373,6 +373,73 @@ class TestEngineContextAnchor(unittest.IsolatedAsyncioTestCase):
         self.assertIn("你不是说深夜两点，窗外一片寂静", prompt2)
 
 
+class TestSessionIdleRefresh(unittest.TestCase):
+    """Idle session refresh: quiet group + large context -> new runtime session."""
+
+    def setUp(self):
+        self.test_dir = tempfile.mkdtemp()
+
+    def tearDown(self):
+        shutil.rmtree(self.test_dir)
+
+    def _mgr(self, idle_mins=180, min_chars=100_000):
+        return ContextManager(
+            max_history_len=30,
+            chat_logs_dir=self.test_dir,
+            session_idle_timeout_mins=idle_mins,
+            session_idle_reset_min_context_chars=min_chars,
+        )
+
+    def _age(self, mgr, chat_id, mins):
+        sess = mgr.sessions[chat_id]
+        past = sess["last_turn_at"] - mins * 60
+        sess["last_turn_at"] = past
+        sess["last_active"] = past
+
+    def test_timeout_zero_never_expires(self):
+        mgr = self._mgr(idle_mins=0)
+        mgr.sessions[9001] = {
+            "conversation_id": "cid-1", "last_active": 0, "turns": 1,
+            "last_bot_msg_id": 0, "last_input_msg_id": 0,
+            "last_turn_at": 0, "context_chars": 10_000_000,
+        }
+        self.assertEqual(mgr.get_session(9001)["conversation_id"], "cid-1")
+
+    def test_large_context_expires_after_idle(self):
+        mgr = self._mgr()
+        mgr.get_session(9002)
+        mgr.sessions[9002]["conversation_id"] = "cid-big"
+        mgr.sessions[9002]["context_chars"] = 820_000
+        self._age(mgr, 9002, 200)
+        self.assertIsNone(mgr.get_session(9002)["conversation_id"])
+
+    def test_large_context_survives_short_idle(self):
+        mgr = self._mgr()
+        mgr.get_session(9003)
+        mgr.sessions[9003]["conversation_id"] = "cid-big"
+        mgr.sessions[9003]["context_chars"] = 820_000
+        self._age(mgr, 9003, 30)
+        self.assertEqual(mgr.get_session(9003)["conversation_id"], "cid-big")
+
+    def test_small_context_never_expires(self):
+        mgr = self._mgr()
+        mgr.get_session(9004)
+        mgr.sessions[9004]["conversation_id"] = "cid-small"
+        mgr.sessions[9004]["context_chars"] = 33_000
+        self._age(mgr, 9004, 60 * 24 * 3)  # three days quiet
+        self.assertEqual(mgr.get_session(9004)["conversation_id"], "cid-small")
+
+    def test_activity_keeps_small_session_alive_and_marks_context(self):
+        mgr = self._mgr()
+        mgr.get_session(9005)
+        mgr.sessions[9005]["conversation_id"] = "cid-x"
+        mgr.mark_turn_completed(9005, 4_200_000)
+        self.assertEqual(mgr.sessions[9005]["context_chars"], 4_200_000)
+        before = mgr.sessions[9005]["last_turn_at"]
+        mgr.record_message(9005, "Zheng Ma", "hi", msg_id=1)
+        self.assertGreaterEqual(mgr.sessions[9005]["last_active"], before)
+
+
 if __name__ == "__main__":
     unittest.main()
 

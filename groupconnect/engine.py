@@ -91,7 +91,11 @@ class GroupConnectEngine:
         self.context_mgr = ContextManager(
             max_history_len=config.max_history_len,
             chat_logs_dir=config.chat_logs_dir,
-            bot_username=config.bot_username
+            bot_username=config.bot_username,
+            session_idle_timeout_mins=getattr(config, "session_idle_timeout_mins", 0),
+            session_idle_reset_min_context_chars=getattr(
+                config, "session_idle_reset_min_context_chars", 0
+            )
         )
         self.gatekeeper = Gatekeeper(
             allowed_chat_ids=config.allowed_chat_ids,
@@ -1229,6 +1233,11 @@ class GroupConnectEngine:
             if turn_succeeded:
                 session["turns"] = session.get("turns", 0) + 1
             session["last_active"] = time.time()
+            # Record how big this conversation actually is, so the idle-expiry
+            # guard rail can tell a cheap small session from an expensive one.
+            self.context_mgr.mark_turn_completed(
+                chat_id, len(full_prompt or "") + len(reply_text or "")
+            )
         else:
             session["conversation_id"] = None
 

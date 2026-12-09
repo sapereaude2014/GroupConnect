@@ -207,6 +207,22 @@ class GatewayConfig:
 
         # Context & Window Settings
         self.max_history_len: int = int(tuning.get("max_history_len", data.get("max_history_len", 30)))
+        # Idle session refresh: when the group has been quiet longer than this, a new
+        # runtime session is started on the next message (0 = never expire).
+        self.session_idle_timeout_mins: int = int(
+            tuning.get(
+                "session_idle_timeout_mins",
+                data.get("session_idle_timeout_mins", agent.get("session_idle_timeout_mins", 0)),
+            )
+        )
+        # Guard rail: only refresh when the live context already exceeds this many
+        # characters, so small conversations keep their prompt cache.
+        self.session_idle_reset_min_context_chars: int = int(
+            tuning.get(
+                "session_idle_reset_min_context_chars",
+                data.get("session_idle_reset_min_context_chars", 0),
+            )
+        )
         self.timeout_secs: int = int(
             agent.get("timeout_secs", tuning.get("timeout_secs", data.get("timeout_secs", 180)))
         )

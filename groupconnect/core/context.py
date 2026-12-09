@@ -30,10 +30,23 @@ def format_sender(from_user: Dict[str, Any]) -> str:
 class ContextManager:
     """Manages chat buffer history, incremental delta tracking, disk logging, and warm restart rehydration."""
 
-    def __init__(self, max_history_len: int = 30, chat_logs_dir: str = "./inbox/chat_logs", bot_username: str = ""):
+    def __init__(
+        self,
+        max_history_len: int = 30,
+        chat_logs_dir: str = "./inbox/chat_logs",
+        bot_username: str = "",
+        session_idle_timeout_mins: int = 0,
+        session_idle_reset_min_context_chars: int = 0,
+    ):
         self.max_history_len = max_history_len
         self.chat_logs_dir = os.path.abspath(chat_logs_dir)
         self.bot_username = bot_username
+        # 0 disables idle expiry entirely (sessions live as long as the process).
+        self.session_idle_timeout_mins = session_idle_timeout_mins
+        # Only reset when the runtime context is already large enough that a cold
+        # start beats re-reading it. Smaller sessions keep their prompt cache and
+        # are never reset on idle.
+        self.session_idle_reset_min_context_chars = session_idle_reset_min_context_chars
         self._log_prefix = f"chat_{bot_username}_" if bot_username else "chat_"
 
         self.buffers: Dict[Union[int, str], Deque[Dict[str, Any]]] = {}
@@ -106,6 +119,25 @@ class ContextManager:
         now = time.time()
         sess = self.sessions.get(chat_id)
 
+        if sess and self.session_idle_timeout_mins > 0:
+            # last_active is touched by every inbound message, so it measures
+            # "the group went quiet"; last_turn_at measures "this bot went quiet".
+            idle_quiet = max(
+                now - sess.get("last_active", now),
+                now - sess.get("last_turn_at", sess.get("last_active", now)),
+            )
+            context_chars = int(sess.get("context_chars", 0))
+            if (
+                idle_quiet > self.session_idle_timeout_mins * 60
+                and context_chars >= self.session_idle_reset_min_context_chars
+            ):
+                logger.info(
+                    f"Session for chat {chat_id} expired after "
+                    f"{self.session_idle_timeout_mins}m idle (context {context_chars} chars >= "
+                    f"{self.session_idle_reset_min_context_chars}); starting a fresh session."
+                )
+                sess = None
+
         if not sess:
             # Restore last bot reply AND last user message from rehydrated buffer.
             # last_input_msg_id must anchor on the last user (non-bot) message,
@@ -133,20 +165,39 @@ class ContextManager:
                 "turns": 0,
                 "last_bot_msg_id": last_bot_id,
                 "last_input_msg_id": last_user_id,
+                "last_turn_at": now,
+                "context_chars": 0,
             }
             self.sessions[chat_id] = sess
         return sess
 
     def reset_session(self, chat_id: Union[int, str]) -> None:
+        now = time.time()
         self.sessions[chat_id] = {
             "conversation_id": None,
-            "last_active": time.time(),
+            "last_active": now,
             "turns": 0,
             "last_bot_msg_id": 0,
             "last_input_msg_id": 0,
+            "last_turn_at": now,
+            "context_chars": 0,
         }
         if chat_id in self.buffers:
             self.buffers[chat_id].clear()
+
+    def mark_turn_completed(self, chat_id: Union[int, str], context_chars: int) -> None:
+        """Records that this bot finished a turn and how large its runtime context now is.
+
+        context_chars is the size of the conversation the agent just handled; it is
+        only used to gate the idle reset, never sent anywhere.
+        """
+        sess = self.sessions.get(chat_id)
+        if not sess:
+            return
+        now = time.time()
+        sess["last_turn_at"] = now
+        sess["last_active"] = now
+        sess["context_chars"] = max(0, int(context_chars))
 
     def record_message(
         self,
@@ -178,6 +229,11 @@ class ContextManager:
             "attachments": attachments or []
         }
         buf.append(item)
+
+        # Every inbound message counts as activity for the idle-expiry clock.
+        sess = self.sessions.get(chat_id)
+        if sess:
+            sess["last_active"] = time.time()
 
         # Append to monthly JSONL file
         try:
