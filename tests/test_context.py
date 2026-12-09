@@ -440,6 +440,107 @@ class TestSessionIdleRefresh(unittest.TestCase):
         self.assertGreaterEqual(mgr.sessions[9005]["last_active"], before)
 
 
+class TestContextEstimateFallback(unittest.IsolatedAsyncioTestCase):
+    """Adapters without real usage reporting must not double count the re-sent window.
+
+    The estimate is only a guard rail for harnesses that cannot report tokens
+    (teleagent, codex, ...). Counting the full prompt every turn would re-add
+    the same 30-message window again and again, tripping the idle reset far
+    earlier than the real context size.
+    """
+
+    async def asyncSetUp(self):
+        from unittest.mock import AsyncMock, MagicMock, patch
+        from groupconnect.core.config import GatewayConfig
+        from groupconnect.engine import GroupConnectEngine
+
+        self.test_dir = tempfile.mkdtemp()
+        self.config = GatewayConfig({
+            "platform": "telegram",
+            "engine_type": "antigravity",
+            "bot_username": "test_bot",
+            "bot_name": "Test Bot",
+            "workspace_dir": self.test_dir,
+            "allow_open_access": True
+        })
+        mock_channel = MagicMock()
+        mock_channel.send_reply = AsyncMock()
+        mock_channel.send_typing_action = AsyncMock()
+        self.mock_adapter = MagicMock()
+        # Harness reports no usage at all -> estimate path.
+        self.mock_adapter.get_last_context_tokens = MagicMock(return_value=0)
+        self.mock_delivery = MagicMock()
+        self.mock_delivery.deliver = AsyncMock(return_value=(12345, "reply"))
+
+        with patch.object(GroupConnectEngine, "_create_adapter", return_value=self.mock_adapter), \
+             patch.object(GroupConnectEngine, "_create_channel", return_value=mock_channel):
+            self.engine = GroupConnectEngine(self.config)
+            self.engine.outbound_delivery = self.mock_delivery
+
+    async def asyncTearDown(self):
+        shutil.rmtree(self.test_dir, ignore_errors=True)
+
+    @staticmethod
+    def _msg(chat_id, msg_id, text):
+        from groupconnect.channels.base import InboundMessage
+        return InboundMessage(
+            chat_id=chat_id, chat_type="group", msg_id=msg_id,
+            sender_name="Zheng Ma", from_user={"id": 1, "first_name": "Zheng Ma"},
+            text=text, is_triggered=True
+        )
+
+    def _adapter_replies(self, text="reply", cid="cid-1"):
+        from unittest.mock import AsyncMock
+        self.mock_adapter.execute_turn = AsyncMock(return_value=(text, cid))
+
+    async def test_first_turn_seeds_with_full_prompt(self):
+        chat_id = 9201
+        self._adapter_replies()
+        session = self.engine.context_mgr.get_session(chat_id)
+
+        prompt = "P" * 3000
+        await self.engine._invoke_agent_and_deliver(
+            self._msg(chat_id, 1, "hi"), prompt, [], session, cid=None
+        )
+
+        # First turn: whole prompt (soul + window + manifest) is real context.
+        self.assertEqual(session["context_chars_est"], 3000 + len("reply"))
+        self.assertEqual(session["context_tokens"], int((3000 + len("reply")) / 1.5))
+
+    async def test_later_turns_ignore_resent_window(self):
+        chat_id = 9202
+        self._adapter_replies()
+        session = self.engine.context_mgr.get_session(chat_id)
+
+        await self.engine._invoke_agent_and_deliver(
+            self._msg(chat_id, 1, "hi"), "P" * 3000, [], session, cid=None
+        )
+        seeded = session["context_chars_est"]
+
+        # Second turn re-sends a huge window; only the new text may count.
+        new_text = "x" * 100
+        await self.engine._invoke_agent_and_deliver(
+            self._msg(chat_id, 2, new_text), "W" * 100000, [], session, cid="cid-1"
+        )
+
+        self.assertEqual(session["context_chars_est"], seeded + 100 + len("reply"))
+
+    async def test_estimate_survives_and_resets_with_session(self):
+        chat_id = 9203
+        self._adapter_replies()
+        session = self.engine.context_mgr.get_session(chat_id)
+        await self.engine._invoke_agent_and_deliver(
+            self._msg(chat_id, 1, "hi"), "P" * 3000, [], session, cid=None
+        )
+        self.assertTrue(session.get("context_est_seeded"))
+
+        # A fresh session starts a new baseline (no inherited estimate).
+        self.engine.context_mgr.reset_session(chat_id)
+        fresh = self.engine.context_mgr.get_session(chat_id)
+        self.assertFalse(fresh.get("context_est_seeded"))
+        self.assertEqual(fresh.get("context_tokens", 0), 0)
+
+
 if __name__ == "__main__":
     unittest.main()
 

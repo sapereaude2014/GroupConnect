@@ -1235,11 +1235,23 @@ class GroupConnectEngine:
             session["last_active"] = time.time()
             # Record how big this conversation actually is, so the idle-expiry
             # guard rail can tell a cheap small session from an expensive one.
-            # Real usage from the harness wins; otherwise accumulate the text we
-            # have actually pushed through this session and convert to tokens.
+            # Real usage from the harness wins; otherwise accumulate only the
+            # NEW text handed over each turn and convert it to tokens. Never
+            # re-count the re-sent sliding window: it overlaps with earlier
+            # turns, so adding it every round multiplies the same text and
+            # trips the guard rail far earlier than the real context size.
             context_tokens = int(self.adapter.get_last_context_tokens(chat_id) or 0)
             if context_tokens <= 0:
-                turn_chars = len(full_prompt or "") + len(reply_text or "")
+                if session.get("context_est_seeded"):
+                    new_chars = len(msg.text or "")
+                    for c_msg, _, _ in (coalesced_items or []):
+                        new_chars += len(c_msg.text or "")
+                    turn_chars = new_chars + len(reply_text or "")
+                else:
+                    # First turn of this session also carries soul, window and
+                    # the skills manifest, which the runtime keeps afterwards.
+                    turn_chars = len(full_prompt or "") + len(reply_text or "")
+                    session["context_est_seeded"] = True
                 session["context_chars_est"] = int(session.get("context_chars_est", 0)) + turn_chars
                 # ~1.5 chars per token for mixed Chinese/English prompts.
                 context_tokens = int(session["context_chars_est"] / 1.5)
