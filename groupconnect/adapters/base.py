@@ -43,6 +43,15 @@ def get_adapter_class(engine_name: str) -> Type["BaseAgentAdapter"]:
 class BaseAgentAdapter(ABC):
     """Abstract interface for CLI-based AI agent runners."""
 
+    def get_last_context_tokens(self, chat_id: Optional[int] = None) -> int:
+        """Size (in tokens) of the runtime context the harness just handled.
+
+        Optional capability: adapters that can read real usage report it here so
+        the idle-expiry guard rail can measure the live conversation instead of
+        guessing. Return 0 when unknown; callers then fall back to an estimate.
+        """
+        return 0
+
     @abstractmethod
     async def execute_turn(
         self,

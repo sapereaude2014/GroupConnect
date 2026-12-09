@@ -36,7 +36,7 @@ class ContextManager:
         chat_logs_dir: str = "./inbox/chat_logs",
         bot_username: str = "",
         session_idle_timeout_mins: int = 0,
-        session_idle_reset_min_context_chars: int = 0,
+        session_idle_reset_min_context_tokens: int = 0,
     ):
         self.max_history_len = max_history_len
         self.chat_logs_dir = os.path.abspath(chat_logs_dir)
@@ -45,8 +45,9 @@ class ContextManager:
         self.session_idle_timeout_mins = session_idle_timeout_mins
         # Only reset when the runtime context is already large enough that a cold
         # start beats re-reading it. Smaller sessions keep their prompt cache and
-        # are never reset on idle.
-        self.session_idle_reset_min_context_chars = session_idle_reset_min_context_chars
+        # are never reset on idle. Measured in real conversation tokens (the size
+        # the harness actually re-reads), never in single-turn prompt chars.
+        self.session_idle_reset_min_context_tokens = session_idle_reset_min_context_tokens
         self._log_prefix = f"chat_{bot_username}_" if bot_username else "chat_"
 
         self.buffers: Dict[Union[int, str], Deque[Dict[str, Any]]] = {}
@@ -126,15 +127,15 @@ class ContextManager:
                 now - sess.get("last_active", now),
                 now - sess.get("last_turn_at", sess.get("last_active", now)),
             )
-            context_chars = int(sess.get("context_chars", 0))
+            context_tokens = int(sess.get("context_tokens", 0))
             if (
                 idle_quiet > self.session_idle_timeout_mins * 60
-                and context_chars >= self.session_idle_reset_min_context_chars
+                and context_tokens >= self.session_idle_reset_min_context_tokens
             ):
                 logger.info(
                     f"Session for chat {chat_id} expired after "
-                    f"{self.session_idle_timeout_mins}m idle (context {context_chars} chars >= "
-                    f"{self.session_idle_reset_min_context_chars}); starting a fresh session."
+                    f"{self.session_idle_timeout_mins}m idle (context {context_tokens} tokens >= "
+                    f"{self.session_idle_reset_min_context_tokens}); starting a fresh session."
                 )
                 sess = None
 
@@ -166,7 +167,7 @@ class ContextManager:
                 "last_bot_msg_id": last_bot_id,
                 "last_input_msg_id": last_user_id,
                 "last_turn_at": now,
-                "context_chars": 0,
+                "context_tokens": 0,
             }
             self.sessions[chat_id] = sess
         return sess
@@ -180,15 +181,16 @@ class ContextManager:
             "last_bot_msg_id": 0,
             "last_input_msg_id": 0,
             "last_turn_at": now,
-            "context_chars": 0,
+            "context_tokens": 0,
         }
         if chat_id in self.buffers:
             self.buffers[chat_id].clear()
 
-    def mark_turn_completed(self, chat_id: Union[int, str], context_chars: int) -> None:
+    def mark_turn_completed(self, chat_id: Union[int, str], context_tokens: int) -> None:
         """Records that this bot finished a turn and how large its runtime context now is.
 
-        context_chars is the size of the conversation the agent just handled; it is
+        context_tokens is the size of the live conversation the harness holds
+        (real usage when the adapter reports it, an estimate otherwise); it is
         only used to gate the idle reset, never sent anywhere.
         """
         sess = self.sessions.get(chat_id)
@@ -197,7 +199,7 @@ class ContextManager:
         now = time.time()
         sess["last_turn_at"] = now
         sess["last_active"] = now
-        sess["context_chars"] = max(0, int(context_chars))
+        sess["context_tokens"] = max(0, int(context_tokens))
 
     def record_message(
         self,

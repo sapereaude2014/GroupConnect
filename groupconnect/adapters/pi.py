@@ -30,6 +30,9 @@ class PiAdapter(BaseAgentAdapter):
         self.model = model
         self.timeout_secs = timeout_secs
         self.active_processes: Dict[int, Any] = {}
+        # Real context size (tokens) pi reported on the last completed turn,
+        # keyed by chat. Used by the idle-expiry guard rail.
+        self._last_context_tokens: Dict[Optional[int], int] = {}
         # Chats whose in-flight worker was intentionally killed by terminate()
         # (e.g. /stop). Checked by execute_turn so the SIGKILL exit isn't
         # mistaken for a crash and pushed into chat as an error message.
@@ -47,10 +50,16 @@ class PiAdapter(BaseAgentAdapter):
         return "\n".join(parts).strip()
 
     @staticmethod
-    def _parse_stream(stdout_str: str) -> Tuple[Optional[str], str]:
-        """Parses pi's JSONL event stream. Returns (session_id, final_assistant_text)."""
+    def _parse_stream(stdout_str: str) -> Tuple[Optional[str], str, int]:
+        """Parses pi's JSONL event stream.
+
+        Returns (session_id, final_assistant_text, context_tokens) where
+        context_tokens is the total context size of the last assistant message
+        (input + cacheRead + output), i.e. how big the live conversation is.
+        """
         session_id: Optional[str] = None
         final_text = ""
+        context_tokens = 0
         for line in stdout_str.splitlines():
             line = line.strip()
             if not line.startswith("{"):
@@ -65,13 +74,24 @@ class PiAdapter(BaseAgentAdapter):
             if etype == "session" and event.get("id"):
                 session_id = str(event["id"])
             elif etype in ("message_end", "turn_end"):
+                message = event.get("message") or {}
+                usage = message.get("usage") or {}
+                if message.get("role") == "assistant" and usage:
+                    tokens = usage.get("totalTokens")
+                    if not tokens:
+                        tokens = sum(
+                            int(usage.get(k) or 0)
+                            for k in ("input", "output", "cacheRead", "cacheWrite")
+                        )
+                    if tokens:
+                        context_tokens = int(tokens)
                 # turn_end.message is the final message of the turn; message_end
                 # fires for every completed message. Keeping the last assistant
                 # text in stream order yields the final user-facing reply.
-                text = PiAdapter._extract_assistant_text(event.get("message"))
+                text = PiAdapter._extract_assistant_text(message)
                 if text:
                     final_text = text
-        return session_id, final_text
+        return session_id, final_text, context_tokens
 
     async def execute_turn(
         self,
@@ -130,7 +150,9 @@ class PiAdapter(BaseAgentAdapter):
                 logger.error(f"[Pi] Exited with code {proc.returncode}. Stderr: {stderr_str}")
                 return f"⚠️ Pi agent error (Code {proc.returncode}):\n```\n{stderr_str or stdout_str}\n```", conversation_id
 
-            new_cid, response_text = self._parse_stream(stdout_str)
+            new_cid, response_text, context_tokens = self._parse_stream(stdout_str)
+            if context_tokens:
+                self._last_context_tokens[chat_id] = context_tokens
             if not new_cid:
                 new_cid = conversation_id
 
@@ -164,6 +186,9 @@ class PiAdapter(BaseAgentAdapter):
         finally:
             if chat_id is not None and chat_id in self.active_processes:
                 self.active_processes.pop(chat_id, None)
+
+    def get_last_context_tokens(self, chat_id: Optional[int] = None) -> int:
+        return int(self._last_context_tokens.get(chat_id, 0) or 0)
 
     def terminate(self, chat_id: int) -> None:
         proc = self.active_processes.get(chat_id)

@@ -215,12 +215,13 @@ class GatewayConfig:
                 data.get("session_idle_timeout_mins", agent.get("session_idle_timeout_mins", 0)),
             )
         )
-        # Guard rail: only refresh when the live context already exceeds this many
-        # characters, so small conversations keep their prompt cache.
-        self.session_idle_reset_min_context_chars: int = int(
+        # Guard rail: only refresh when the live conversation already exceeds this
+        # many tokens (real harness usage), so small conversations keep their
+        # prompt cache and are never reset on idle.
+        self.session_idle_reset_min_context_tokens: int = int(
             tuning.get(
-                "session_idle_reset_min_context_chars",
-                data.get("session_idle_reset_min_context_chars", 0),
+                "session_idle_reset_min_context_tokens",
+                data.get("session_idle_reset_min_context_tokens", 0),
             )
         )
         self.timeout_secs: int = int(

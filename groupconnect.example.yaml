@@ -107,5 +107,5 @@ security:
 # tuning:
 #   resume_unanswered_secs: 600         # On restart, re-dispatch unanswered human messages from the last N seconds (0 to disable)
 #   session_idle_timeout_mins: 180       # After N idle minutes, the next message starts a fresh runtime session (0 = never refresh)
-#   session_idle_reset_min_context_chars: 100000  # Only refresh when the live context is already this large (small chats keep their cache)
+#   session_idle_reset_min_context_tokens: 150000  # Only refresh when the live conversation already holds this many tokens (small chats keep their cache)
 #   ipc_dir: ~/.local/run/groupconnect_ipc/workspace  # Directory for cross-bot IPC heartbeats and arbitration locks (auto-isolated per workspace)

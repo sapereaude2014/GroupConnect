@@ -42,14 +42,19 @@ class TestAdapters(unittest.TestCase):
             '{"type":"thinking","thinking":"reasoning..."},'
             '{"type":"text","text":"FIRST ROUND"}]}}\n'
             '{"type":"message_end","message":{"role":"assistant","content":['
-            '{"type":"text","text":"FINAL REPLY"}]}}\n'
+            '{"type":"text","text":"FINAL REPLY"}],'
+            '"usage":{"input":398,"output":180,"cacheRead":64640,"cacheWrite":0,"totalTokens":65218}}}\n'
             '{"type":"turn_end","message":{"role":"assistant","content":['
-            '{"type":"text","text":"FINAL REPLY"}]}}\n'
+            '{"type":"text","text":"FINAL REPLY"}],'
+            '"usage":{"input":398,"output":180,"cacheRead":64640,"cacheWrite":0,"totalTokens":65218}}}\n'
             '{"type":"agent_end","messages":[]}\n'
         )
-        sid, text = PiAdapter._parse_stream(stream)
+        sid, text, context_tokens = PiAdapter._parse_stream(stream)
         self.assertEqual(sid, "01a23239-dacf-7503-b078-b2ec471e25d0")
         self.assertEqual(text, "FINAL REPLY")
+        # Real usage must flow through so the idle-expiry guard measures the
+        # live conversation, not just one turn's prompt.
+        self.assertEqual(context_tokens, 65218)
 
     def test_engine_factory(self):
         # 1. Antigravity

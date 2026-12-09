@@ -93,8 +93,8 @@ class GroupConnectEngine:
             chat_logs_dir=config.chat_logs_dir,
             bot_username=config.bot_username,
             session_idle_timeout_mins=getattr(config, "session_idle_timeout_mins", 0),
-            session_idle_reset_min_context_chars=getattr(
-                config, "session_idle_reset_min_context_chars", 0
+            session_idle_reset_min_context_tokens=getattr(
+                config, "session_idle_reset_min_context_tokens", 0
             )
         )
         self.gatekeeper = Gatekeeper(
@@ -1235,9 +1235,15 @@ class GroupConnectEngine:
             session["last_active"] = time.time()
             # Record how big this conversation actually is, so the idle-expiry
             # guard rail can tell a cheap small session from an expensive one.
-            self.context_mgr.mark_turn_completed(
-                chat_id, len(full_prompt or "") + len(reply_text or "")
-            )
+            # Real usage from the harness wins; otherwise accumulate the text we
+            # have actually pushed through this session and convert to tokens.
+            context_tokens = int(self.adapter.get_last_context_tokens(chat_id) or 0)
+            if context_tokens <= 0:
+                turn_chars = len(full_prompt or "") + len(reply_text or "")
+                session["context_chars_est"] = int(session.get("context_chars_est", 0)) + turn_chars
+                # ~1.5 chars per token for mixed Chinese/English prompts.
+                context_tokens = int(session["context_chars_est"] / 1.5)
+            self.context_mgr.mark_turn_completed(chat_id, context_tokens)
         else:
             session["conversation_id"] = None
 
