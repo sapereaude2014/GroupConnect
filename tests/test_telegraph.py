@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, patch
 
 from groupconnect.channels.extensions import telegraph as tg
 from groupconnect.channels.extensions.telegraph import (
+    _normalize_list_indent,
     _to_fullwidth,
     extract_first_paragraph,
     extract_title,
@@ -414,6 +415,84 @@ class TestPublishRetry(unittest.IsolatedAsyncioTestCase):
                     url = await tg.publish_to_telegraph("hello world", title="test")
                 self.assertIsNone(url)
                 self.assertEqual(mock_client.post.call_count, 2)
+
+
+class TestNestedListNormalization(unittest.TestCase):
+    """CommonMark-style sub-item indents must nest, not flatten into the parent ol."""
+
+    @staticmethod
+    def _children(node, tag):
+        return [c for c in node.get("children", []) if isinstance(c, dict) and c.get("tag") == tag]
+
+    def test_three_space_subitems_nest_under_ordered(self):
+        md = "1. **基本盘**\n   - 全称某公司\n   - 董事长某人\n\n2. **产品**\n   - 主攻芯片\n"
+        nodes = markdown_to_nodes(md)
+        ol = next(n for n in nodes if isinstance(n, dict) and n.get("tag") == "ol")
+        lis = self._children(ol, "li")
+        self.assertEqual(len(lis), 2)
+        uls = self._children(lis[0], "ul")
+        self.assertEqual(len(uls), 1)
+        self.assertEqual(len(self._children(uls[0], "li")), 2)
+        self.assertEqual(len(self._children(self._children(lis[1], "ul")[0], "li")), 1)
+
+    def test_two_space_subitems_nest_under_bullet(self):
+        md = "-  parent\n  - child one\n  - child two\n"
+        nodes = markdown_to_nodes(md)
+        ul = next(n for n in nodes if isinstance(n, dict) and n.get("tag") == "ul")
+        lis = self._children(ul, "li")
+        self.assertEqual(len(lis), 1)
+        inner = self._children(lis[0], "ul")
+        self.assertEqual(len(inner), 1)
+        self.assertEqual(len(self._children(inner[0], "li")), 2)
+
+    def test_three_level_nesting(self):
+        md = "1. L1\n   - L2\n     - L3\n   - L2b\n"
+        nodes = markdown_to_nodes(md)
+        ol = next(n for n in nodes if isinstance(n, dict) and n.get("tag") == "ol")
+        li = self._children(ol, "li")[0]
+        ul = self._children(li, "ul")[0]
+        l2_items = self._children(ul, "li")
+        self.assertEqual(len(l2_items), 2)
+        self.assertEqual(len(self._children(self._children(l2_items[0], "ul")[0], "li")), 1)
+
+    def test_four_space_input_idempotent(self):
+        md = "1. A\n    - a1\n    - a2\n\n2. B\n    - b1\n"
+        self.assertEqual(_normalize_list_indent(md), md)
+
+    def test_fenced_code_not_reindented(self):
+        md = "1. item\n   - sub\n\n```\n   - not a list\n  1. keep as is\n```\n"
+        out = _normalize_list_indent(md)
+        self.assertIn("   - not a list", out)
+        self.assertIn("  1. keep as is", out)
+
+    def test_continuation_lines_keep_their_item(self):
+        md = "1. **A**\n   - a1 first line\n     a1 continued\n   - a2\n"
+        nodes = markdown_to_nodes(md)
+        ol = next(n for n in nodes if isinstance(n, dict) and n.get("tag") == "ol")
+        li = self._children(ol, "li")[0]
+        ul = self._children(li, "ul")[0]
+        sub_lis = self._children(ul, "li")
+        self.assertEqual(len(sub_lis), 2)
+        self.assertIn("a1 continued", str(sub_lis[0]))
+        self.assertNotIn("a1 continued", str(sub_lis[1]))
+
+    def test_real_world_report_structure(self):
+        md = (
+            "### 一、某公司：您投的这家芯片公司\n\n"
+            "1. **基本盘与团队**\n"
+            "   - 全称**北京某科技有限公司**，2023 年成立。\n"
+            "   - 董事长是**某人**。\n"
+            "   - **上海办公点**：注册在张江。\n\n"
+            "2. **做什么产品**\n"
+            "   - 主攻**AI 算力芯片**。\n"
+            "   - **对口度非常高**：仿真功底是刚需。\n"
+        )
+        nodes = markdown_to_nodes(md)
+        ol = next(n for n in nodes if isinstance(n, dict) and n.get("tag") == "ol")
+        lis = self._children(ol, "li")
+        self.assertEqual(len(lis), 2)
+        self.assertEqual(len(self._children(self._children(lis[0], "ul")[0], "li")), 3)
+        self.assertEqual(len(self._children(self._children(lis[1], "ul")[0], "li")), 2)
 
 
 if __name__ == "__main__":

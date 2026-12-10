@@ -473,6 +473,65 @@ def _tag_to_node(element: Any) -> Any:
     return node
 
 
+_LIST_ITEM_RE = re.compile(r'^([ \t]*)([-*+]|\d{1,9}[.)])([ \t]+)(.*)$')
+
+
+def _normalize_list_indent(md_text: str) -> str:
+    """Re-indent nested lists to python-markdown's 4-space nesting rule.
+
+    Bot output commonly uses CommonMark-style indentation (sub-items aligned
+    to the parent marker's content width, e.g. 3 spaces under "1. " or 2 under
+    "- "). python-markdown requires 4 spaces per nesting level, so such
+    sub-items are parsed as siblings and flattened into the parent ordered
+    list (nested bullets render as extra top-level numbered points). Re-emit
+    list lines with 4 spaces per nesting level and shift their continuation
+    lines by the same delta. Fenced code blocks are left untouched.
+    """
+    out: List[str] = []
+    stack: List[int] = []  # original content indents of currently open list items
+    in_fence = False
+    in_list = False
+    last_delta = 0
+    for line in md_text.split('\n'):
+        stripped = line.lstrip(' \t')
+        if stripped.startswith('```') or stripped.startswith('~~~'):
+            in_fence = not in_fence
+            stack, in_list, last_delta = [], False, 0
+            out.append(line)
+            continue
+        if in_fence:
+            out.append(line)
+            continue
+        m = _LIST_ITEM_RE.match(line)
+        if m:
+            w = len(m.group(1).expandtabs(4))
+            while stack and stack[-1] > w:
+                stack.pop()
+            level = len(stack)
+            # Normalized content column (marker + single space): sub-items may
+            # align to either the actual or the minimal content column.
+            content_indent = w + len(m.group(2)) + 1
+            new_indent = 4 * level
+            last_delta = new_indent - w
+            out.append(' ' * new_indent + m.group(2) + ' ' + m.group(4))
+            stack.append(content_indent)
+            in_list = True
+            continue
+        if not stripped:
+            out.append(line)
+            continue
+        indent_w = len(line) - len(stripped)
+        if in_list and indent_w > 0:
+            # Continuation line of the most recent list item: keep its
+            # relative offset under the re-indented item.
+            out.append(' ' * max(0, indent_w + last_delta) + stripped)
+            continue
+        # Unindented non-list line ends the list context.
+        stack, in_list, last_delta = [], False, 0
+        out.append(line)
+    return '\n'.join(out)
+
+
 def markdown_to_nodes(md_text: str) -> List[Any]:
     """Convert Markdown text to Telegraph API compatible JSON node array."""
     try:
@@ -482,6 +541,7 @@ def markdown_to_nodes(md_text: str) -> List[Any]:
         # Pre-process task lists
         md_text = re.sub(r'^[ \t]*-[ \t]+\[ \][ \t]+', '- ⬜ ', md_text, flags=re.MULTILINE)
         md_text = re.sub(r'^[ \t]*-[ \t]+\[[xX]\][ \t]+', '- ✅ ', md_text, flags=re.MULTILINE)
+        md_text = _normalize_list_indent(md_text)
 
         html = markdown.markdown(md_text, extensions=['tables', 'fenced_code', 'nl2br'])
         # Normalize raw unclosed <br> to self-closing <br/> to avoid html.parser tag-nesting bug
