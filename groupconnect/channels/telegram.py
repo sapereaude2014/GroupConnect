@@ -57,18 +57,19 @@ class TelegramChannel(BaseChannel):
     def set_burst_callback(self, callback: Optional[Callable[[Optional[float]], None]]) -> None:
         self.on_burst_callback = callback
 
-    async def _api_call(self, method: str, retries: int = 3, **kwargs) -> Dict[str, Any]:
+    async def _api_call(self, method: str, retries: int = 5, **kwargs) -> Dict[str, Any]:
         url = f"{self.api_base}/{method}"
         last_exc = None
         for attempt in range(retries):
             try:
                 resp = await self.client.post(url, json=kwargs)
                 return resp.json()
-            except (httpx.ConnectError, httpx.TimeoutException, httpx.NetworkError) as e:
+            except (httpx.ConnectError, httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError) as e:
                 last_exc = e
                 if attempt < retries - 1:
-                    logger.warning(f"Telegram API {method} connection failed (attempt {attempt+1}/{retries}): {e}. Retrying in {attempt+1}s...")
-                    await asyncio.sleep(1.0 * (attempt + 1))
+                    delay = min(2.0 * (2 ** attempt), 16.0)
+                    logger.warning(f"Telegram API {method} connection failed (attempt {attempt+1}/{retries}): {e}. Retrying in {delay:.0f}s...")
+                    await asyncio.sleep(delay)
                 else:
                     logger.error(f"Telegram API {method} failed after {retries} attempts: {e}")
         if last_exc:
@@ -83,7 +84,7 @@ class TelegramChannel(BaseChannel):
         file_path: str,
         caption: Optional[str] = None,
         reply_to_msg_id: Optional[Union[int, str]] = None,
-        retries: int = 3
+        retries: int = 5
     ) -> Dict[str, Any]:
         url = f"{self.api_base}/{method}"
         data = {"chat_id": str(chat_id)}
@@ -101,11 +102,12 @@ class TelegramChannel(BaseChannel):
                 files = {file_field: (filename, file_content)}
                 resp = await self.client.post(url, data=data, files=files, timeout=120.0)
                 return resp.json()
-            except (httpx.ConnectError, httpx.TimeoutException, httpx.NetworkError) as e:
+            except (httpx.ConnectError, httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError) as e:
                 last_exc = e
                 if attempt < retries - 1:
-                    logger.warning(f"Telegram upload {method} failed (attempt {attempt+1}/{retries}): {e}. Retrying...")
-                    await asyncio.sleep(1.0 * (attempt + 1))
+                    delay = min(2.0 * (2 ** attempt), 16.0)
+                    logger.warning(f"Telegram upload {method} failed (attempt {attempt+1}/{retries}): {e}. Retrying in {delay:.0f}s...")
+                    await asyncio.sleep(delay)
                 else:
                     logger.error(f"Telegram upload {method} failed after {retries} attempts: {e}")
             except Exception as e:
@@ -117,7 +119,7 @@ class TelegramChannel(BaseChannel):
 
     async def send_typing_action(self, chat_id: Union[int, str]) -> None:
         try:
-            await self._api_call("sendChatAction", chat_id=chat_id, action="typing")
+            await self._api_call("sendChatAction", retries=1, chat_id=chat_id, action="typing")
         except Exception as e:
             logger.debug(f"Failed to send typing action: {e}")
 
