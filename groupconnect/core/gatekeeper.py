@@ -89,6 +89,19 @@ class Gatekeeper:
             return True, "authorized_group"
 
         # 2. Private Chat Evaluation
+        if chat_id:
+            cid_matched = (
+                chat_id in self.allowed_chat_ids
+                or str(chat_id) in self.allowed_chat_ids
+            )
+            if not cid_matched:
+                try:
+                    cid_matched = int(chat_id) in self.allowed_chat_ids
+                except (ValueError, TypeError):
+                    pass
+            if cid_matched:
+                return True, "private_chat_id_matched"
+
         if user_id:
             uid_matched = (
                 user_id in self.allowed_user_ids
