@@ -447,6 +447,22 @@ class TestTeleAgentAgentsDocInjection(unittest.TestCase):
         self.assertNotIn("【Workspace AGENTS.md 规范】", prompt)
         self.assertNotIn("【Pre-loaded Skills Manifest】", prompt)
 
+    def test_ancestor_agents_md_injected_before_workspace(self):
+        parent = tempfile.mkdtemp(suffix=".parent")
+        self.addCleanup(lambda: os.path.exists(parent) and __import__("shutil").rmtree(parent))
+        parent_agents = os.path.join(parent, "AGENTS.md")
+        with open(parent_agents, "w", encoding="utf-8") as f:
+            f.write("# 上层全局规范\n\n- 支持 asu 提权\n")
+        ws = os.path.join(parent, "child_ws")
+        os.makedirs(ws, exist_ok=True)
+        with open(os.path.join(ws, "AGENTS.md"), "w", encoding="utf-8") as f:
+            f.write(self.AGENTS_MD_BODY)
+        prompt = self._run_and_capture_prompt(ws, chat_id=1)
+        self.assertIn(f"【上层 AGENTS.md 规范 ({parent_agents})】", prompt)
+        self.assertIn("支持 asu 提权", prompt)
+        self.assertIn("【Workspace AGENTS.md 规范】", prompt)
+        self.assertLess(prompt.index("支持 asu 提权"), prompt.index("【Workspace AGENTS.md 规范】"))
+
 
 class TestCliStopSilence(unittest.TestCase):
     """Regression: /stop SIGKILL on CLI-harness workers (antigravity/claude/

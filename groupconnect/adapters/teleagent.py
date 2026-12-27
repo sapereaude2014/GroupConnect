@@ -51,23 +51,48 @@ def _load_skills_manifest(workspace_dir: str) -> str:
 
 
 def _load_agents_doc(workspace_dir: str) -> str:
-    """Load the workspace AGENTS.md (if present) as part of the system prompt.
+    """Load ancestor and workspace AGENTS.md files (if present) as part of the system prompt.
 
-    AGENTS.md carries the workspace's operational rules and conventions. The
-    TeleAgent daemon does not auto-read it, so the adapter injects it on the
-    first turn of every conversation, giving it the same weight as the skills
-    manifest. Returns an empty string when the file is missing or unreadable.
+    AGENTS.md carries global/workspace operational rules and conventions. The
+    TeleAgent daemon does not auto-read them, so the adapter walks up ancestor
+    directories (matching pi harness behavior) and injects all readable
+    AGENTS.md files on the first turn of every conversation, ordered from
+    outermost ancestor down to the workspace. Returns an empty string when no
+    readable AGENTS.md is found.
     """
-    agents_md = os.path.join(workspace_dir, "AGENTS.md")
+    ws_abs = os.path.abspath(workspace_dir)
+    ancestors = []
+    cur = os.path.dirname(ws_abs)
+    while True:
+        candidate = os.path.join(cur, "AGENTS.md")
+        try:
+            if os.path.isfile(candidate):
+                with open(candidate, "r", encoding="utf-8") as f:
+                    content = f.read().strip()
+                if content:
+                    ancestors.append((candidate, content))
+        except Exception:
+            pass
+        parent = os.path.dirname(cur)
+        if parent == cur:
+            break
+        cur = parent
+
+    sections = []
+    for path, content in reversed(ancestors):
+        sections.append(f"【上层 AGENTS.md 规范 ({path})】\n{content}")
+
+    agents_md = os.path.join(ws_abs, "AGENTS.md")
     try:
         if os.path.isfile(agents_md):
             with open(agents_md, "r", encoding="utf-8") as f:
                 content = f.read().strip()
             if content:
-                return f"【Workspace AGENTS.md 规范】\n{content}"
+                sections.append(f"【Workspace AGENTS.md 规范】\n{content}")
     except Exception:
         pass
-    return ""
+
+    return "\n\n".join(sections)
 
 
 def _extract_skill_entry(skill_md: str, workspace_dir: str, entries: list) -> None:
@@ -329,7 +354,7 @@ class TeleAgentAdapter(BaseAgentAdapter):
                     f"Auto-fallback to a fresh session..."
                 )
                 fallback_prompt = prompt
-                if self.agents_doc and "【Workspace AGENTS.md 规范】" not in fallback_prompt:
+                if self.agents_doc and self.agents_doc not in fallback_prompt:
                     fallback_prompt = f"{self.agents_doc}\n\n{fallback_prompt}"
                 if self.skills_manifest and "【Pre-loaded Skills Manifest】" not in fallback_prompt:
                     fallback_prompt = f"{self.skills_manifest}\n\n{fallback_prompt}"
